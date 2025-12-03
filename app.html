@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Enfermeiro Ágil — App</title>
+
+  <!-- Bootstrap CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">🩺 <span style="margin-left:8px">Enfermeiro Ágil</span></div>
+      <div id="hdrRight"></div>
+    </header>
+
+    <div class="app-main">
+      <aside class="side d-none d-md-block">
+        <div class="mb-3">
+          <div class="fw-bold mb-2">Navegação</div>
+          <div id="navPatients" class="nav-item active"><div class="icon">🏥</div>Pacientes</div>
+          <div id="navTasks" class="nav-item"><div class="icon">🗒️</div>Tarefas</div>
+          <div id="navProfile" class="nav-item"><div class="icon">👨‍⚕️</div>Meu Perfil</div>
+          <div id="navLogout" class="nav-item"><div class="icon">🚪</div>Sair</div>
+        </div>
+      </aside>
+
+      <section class="content">
+        <!-- main views rendered here -->
+        <div id="view"></div>
+      </section>
+    </div>
+
+    <!-- bottom nav for mobile -->
+    <div class="bottom-nav d-md-none">
+      <button id="bPat" class="btn btn-light">🏥</button>
+      <button id="bTas" class="btn btn-light">🗒️</button>
+      <button id="bPro" class="btn btn-light">👨‍⚕️</button>
+    </div>
+  </div>
+
+<script type="module">
+  import { supabase } from "./supabase.js";
+  import {
+    signOut, listarPacientes, criarPaciente,
+    listarTarefas, criarTarefa, concluirTarefa
+  } from "./supabase-api.js";
+
+  // Session check: if not logged in, redirect to login
+  (async ()=> {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      window.location.href = "index.html";
+      return;
+    }
+    // render app
+    initApp();
+  })();
+
+  // UI helpers
+  const view = document.getElementById("view");
+
+  function setActiveNav(id){
+    document.querySelectorAll(".nav-item").forEach(n=>n.classList.remove("active"));
+    const el = document.getElementById(id);
+    if (el) el.classList.add("active");
+  }
+
+  async function initApp(){
+    // header
+    const user = (await supabase.auth.getUser()).data.user;
+    document.getElementById("hdrRight").innerHTML = `<div class="small text-white">${user.email}</div>`;
+
+    // nav events
+    document.getElementById("navPatients").onclick = ()=> showPatients();
+    document.getElementById("navTasks").onclick = ()=> showTasks();
+    document.getElementById("navProfile").onclick = ()=> showProfile();
+    document.getElementById("navLogout").onclick = async ()=>{
+      await signOut();
+      window.location.href = "index.html";
+    };
+
+    document.getElementById("bPat").onclick = ()=> showPatients();
+    document.getElementById("bTas").onclick = ()=> showTasks();
+    document.getElementById("bPro").onclick = ()=> showProfile();
+
+    showPatients();
+  }
+
+  /* ===== Patients view ===== */
+  async function showPatients(){
+    setActiveNav("navPatients");
+    view.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3">
+      <h4>Pacientes</h4>
+      <button id="btnAddPatient" class="btn btn-primary">+ Paciente</button>
+    </div>
+    <div id="patientsList"></div>`;
+
+    document.getElementById("btnAddPatient").onclick = ()=> showAddPatient();
+
+    const r = await listarPacientes();
+    if (r.error) {
+      document.getElementById("patientsList").innerHTML = `<div class="text-danger">Erro ao carregar</div>`;
+      return;
+    }
+    const patients = r.data || [];
+    const html = patients.map(p=>`
+      <div class="patient-card d-flex align-items-center">
+        <div class="${p.prioridade==='alta'?'pri-alta':p.prioridade==='media'?'pri-media':'pri-baixa'}"></div>
+        <div style="flex:1;">
+          <div class="fw-bold">${p.nome}</div>
+          <div class="muted">${p.leito}</div>
+        </div>
+        <div>
+          <button class="btn btn-sm btn-outline-primary" data-id="${p.id}">Abrir</button>
+        </div>
+      </div>
+    `).join("");
+    document.getElementById("patientsList").innerHTML = html;
+
+    document.querySelectorAll('#patientsList button[data-id]').forEach(b=>{
+      b.onclick = ()=> openPatientDetail(Number(b.dataset.id));
+    });
+  }
+
+  function showAddPatient(){
+    view.innerHTML = `<h4>Novo paciente</h4>
+      <form id="frmP">
+        <div class="mb-2"><label class="form-label small">Nome</label><input id="pNome" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label small">Leito</label><input id="pLeito" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label small">Prioridade</label>
+          <select id="pPrior" class="form-select"><option value="baixa">Baixa</option><option value="media">Média</option><option value="alta">Alta</option></select>
+        </div>
+        <div class="mb-2"><label class="form-label small">Observações</label><textarea id="pObs" class="form-control"></textarea></div>
+        <div class="d-flex gap-2"><button class="btn btn-primary" type="submit">Salvar</button><button class="btn btn-link" id="cancelP" type="button">Cancelar</button></div>
+      </form>`;
+
+    document.getElementById("cancelP").onclick = ()=> showPatients();
+    document.getElementById("frmP").onsubmit = async e=>{
+      e.preventDefault();
+      const nome = document.getElementById("pNome").value.trim();
+      const leito = document.getElementById("pLeito").value.trim();
+      const prioridade = document.getElementById("pPrior").value;
+      const observacoes = document.getElementById("pObs").value.trim();
+      const res = await criarPaciente({ nome, leito, prioridade, observacoes });
+      if (res.error) { alert("Erro ao salvar"); return; }
+      showPatients();
+    };
+  }
+
+  async function openPatientDetail(id){
+    setActiveNav(null);
+    view.innerHTML = `<div>Carregando...</div>`;
+    // fetch patient and tasks
+    const { data: pList } = await supabase.from("pacientes").select("*").eq("id", id).limit(1);
+    const p = pList && pList[0];
+    const t = await listarTarefas(id);
+    const tasks = t.data || [];
+
+    view.innerHTML = `
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <div><h4>${p.nome}</h4><div class="muted">Leito: ${p.leito}</div></div>
+        <div><button id="backBtn" class="btn btn-outline-secondary">Voltar</button></div>
+      </div>
+      <div id="taskList"></div>
+      <div class="mt-3"><button id="newTaskBtn" class="btn btn-primary">+ Nova Tarefa</button></div>
+    `;
+
+    document.getElementById("backBtn").onclick = ()=> showPatients();
+    renderTaskList(tasks, id);
+
+    document.getElementById("newTaskBtn").onclick = ()=> showNewTaskForm(id);
+  }
+
+  function renderTaskList(tasks, pacienteId) {
+    const el = document.getElementById("taskList");
+    if (!tasks.length) { el.innerHTML = '<div class="muted">Sem tarefas</div>'; return; }
+    el.innerHTML = tasks.map(t=>`
+      <div class="task d-flex">
+        <div style="flex:1">
+          <div class="${t.status==='concluida'?'done-text':''} fw-bold">${t.descricao}</div>
+          <div class="muted small">${t.horario_previsto ? new Date(t.horario_previsto).toLocaleString() : 'Sem horário'}</div>
+          ${t.concluido_em ? `<div class="muted small">Concluído em: ${new Date(t.concluido_em).toLocaleString()}</div>` : ''}
+        </div>
+        <div>
+          <input type="checkbox" data-id="${t.id}" ${t.status==='concluida'?'checked':''} />
+        </div>
+      </div>
+    `).join("");
+
+    el.querySelectorAll("input[type=checkbox]").forEach(cb=>{
+      cb.onchange = async ()=>{
+        const id = Number(cb.dataset.id);
+        await concluirTarefa(id);
+        // reload tasks
+        const t = await listarTarefas(pacienteId);
+        renderTaskList(t.data || [], pacienteId);
+      };
+    });
+  }
+
+  function showNewTaskForm(pacienteId){
+    view.innerHTML = `
+      <h5>Nova tarefa</h5>
+      <form id="frmT">
+        <div class="mb-2"><label class="form-label small">Descrição</label><input id="tDesc" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label small">Horário previsto</label><input id="tTime" class="form-control" type="datetime-local"></div>
+        <div class="d-flex gap-2"><button class="btn btn-primary" type="submit">Criar</button><button class="btn btn-link" id="cancelT" type="button">Cancelar</button></div>
+      </form>
+    `;
+    document.getElementById("cancelT").onclick = ()=> openPatientDetail(pacienteId);
+    document.getElementById("frmT").onsubmit = async e=>{
+      e.preventDefault();
+      const descricao = document.getElementById("tDesc").value.trim();
+      const time = document.getElementById("tTime").value;
+      const horario = time ? new Date(time).toISOString() : null;
+      await criarTarefa({ paciente_id: pacienteId, descricao, horario_previsto: horario });
+      openPatientDetail(pacienteId);
+    };
+  }
+
+  /* ===== Tasks (global) view ===== */
+  async function showTasks(){
+    setActiveNav("navTasks");
+    view.innerHTML = `<h4>Todas as tarefas</h4><div id="allTasks"></div>`;
+    const { data, error } = await supabase.from("tarefas").select("*").order("horario_previsto",{ascending:true});
+    if (error) { document.getElementById("allTasks").innerHTML = `<div class="text-danger">Erro</div>`; return; }
+    const tasks = data || [];
+    document.getElementById("allTasks").innerHTML = tasks.map(t=>`
+      <div class="task d-flex">
+        <div style="flex:1">
+          <div class="${t.status==='concluida'?'done-text':''} fw-bold">${t.descricao}</div>
+          <div class="muted small">Paciente ID: ${t.paciente_id} — ${t.horario_previsto ? new Date(t.horario_previsto).toLocaleString() : 'Sem horário'}</div>
+        </div>
+        <div><input type="checkbox" data-id="${t.id}" ${t.status==='concluida'?'checked':''}></div>
+      </div>
+    `).join("");
+    document.querySelectorAll("#allTasks input[type=checkbox]").forEach(cb=>{
+      cb.onchange = async ()=>{
+        const id = Number(cb.dataset.id);
+        await concluirTarefa(id);
+        showTasks();
+      };
+    });
+  }
+
+  /* ===== Profile ===== */
+  async function showProfile(){
+    setActiveNav("navProfile");
+    const { data: userData } = await supabase.auth.getUser();
+    const u = userData.user;
+    view.innerHTML = `<h4>Meu Perfil</h4>
+      <div><strong>${u.email}</strong></div>
+      <div class="muted small">Usuário autenticado via Supabase Auth</div>
+      <div class="mt-3"><button id="btnSignOut" class="btn btn-outline-danger">Sair</button></div>
+    `;
+    document.getElementById("btnSignOut").onclick = async ()=>{
+      await signOut();
+      window.location.href = "index.html";
+    };
+  }
+
+</script>
+</body>
+</html>

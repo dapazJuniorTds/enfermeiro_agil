@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Enfermeiro Ágil — Login</title>
+
+  <!-- Bootstrap CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="d-flex align-items-center justify-content-center" style="min-height:100vh;">
+  <div class="card p-4" style="width:420px; border-radius:12px;">
+    <div class="text-center mb-3">
+      <div style="font-size:28px;">🩺</div>
+      <h4 class="mt-2">Enfermeiro Ágil</h4>
+      <p class="text-muted">Sistema de apoio à rotina de enfermagem</p>
+    </div>
+
+    <form id="loginForm" class="mb-2">
+      <div class="mb-2">
+        <label class="form-label small">Email</label>
+        <input id="loginEmail" class="form-control" type="email" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label small">Senha</label>
+        <input id="loginPass" class="form-control" type="password" required>
+      </div>
+      <div id="loginError" class="text-danger small mb-2"></div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-primary flex-fill" type="submit">Entrar</button>
+        <button id="showSignup" class="btn btn-outline-secondary flex-fill" type="button">Criar conta</button>
+      </div>
+    </form>
+
+    <div id="signupBox" style="display:none;">
+      <hr/>
+      <h6>Criar conta</h6>
+      <form id="signupForm">
+        <div class="mb-2"><label class="form-label small">Nome</label><input id="signupName" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label small">Email</label><input id="signupEmail" class="form-control" type="email" required></div>
+        <div class="mb-2"><label class="form-label small">Senha</label><input id="signupPass" class="form-control" type="password" minlength="6" required></div>
+        <div id="signupError" class="text-danger small mb-2"></div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-success flex-fill" type="submit">Criar</button>
+          <button id="cancelSignup" class="btn btn-link flex-fill" type="button">Cancelar</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="text-center text-muted small mt-3">Teste com demo@hospital.com / 123456</div>
+  </div>
+
+  <!-- Supabase & App scripts -->
+  <script type="module">
+    import { signIn, signUp } from "./supabase-api.js";
+    // toggle signup
+    document.getElementById("showSignup").onclick = ()=> {
+      document.getElementById("signupBox").style.display = "block";
+    };
+    document.getElementById("cancelSignup").onclick = ()=> {
+      document.getElementById("signupBox").style.display = "none";
+    };
+
+    // login
+    document.getElementById("loginForm").onsubmit = async (e)=> {
+      e.preventDefault();
+      const email = document.getElementById("loginEmail").value.trim();
+      const senha = document.getElementById("loginPass").value;
+      document.getElementById("loginError").textContent = "";
+      const res = await signIn(email, senha);
+      if (res.error) {
+        document.getElementById("loginError").textContent = res.error.message || JSON.stringify(res.error);
+        return;
+      }
+      // redirect to app
+      window.location.href = "app.html";
+    };
+
+    // signup
+    document.getElementById("signupForm").onsubmit = async (e)=> {
+      e.preventDefault();
+      document.getElementById("signupError").textContent = "";
+      const nome = document.getElementById("signupName").value.trim();
+      const email = document.getElementById("signupEmail").value.trim();
+      const senha = document.getElementById("signupPass").value;
+      const res = await signUp(nome, email, senha);
+      if (res.error) {
+        document.getElementById("signupError").textContent = res.error.message || JSON.stringify(res.error);
+        return;
+      }
+      alert("Conta criada! Verifique seu e-mail (se necessário). Em seguida faça login.");
+      document.getElementById("signupBox").style.display = "none";
+    };
+  </script>
+</body>
+</html>
